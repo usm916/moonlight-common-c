@@ -941,6 +941,9 @@ bool parseSdpAttributeToInt(const char* payload, const char* name, int* val) {
 }
 
 // Perform RTSP Handshake with the streaming server machine as part of the connection process
+bool ViewportPointerSupported;
+bool ViewportPointerEnabled;
+
 int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
     int ret;
 
@@ -952,6 +955,8 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
     hasSessionId = false;
     controlStreamId = APP_VERSION_AT_LEAST(7, 1, 431) ? "streamid=control/13/0" : "streamid=control/1/0";
     AudioEncryptionEnabled = false;
+    ViewportPointerSupported = false;
+    ViewportPointerEnabled = false;
     encryptedRtspEnabled = serverInfo->rtspSessionUrl && strstr(serverInfo->rtspSessionUrl, "rtspenc://");
     encryptionCtx = PltCreateCryptoContext();
     decryptionCtx = PltCreateCryptoContext();
@@ -1154,17 +1159,24 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
             EncryptionFeaturesRequested = 0;
         }
         EncryptionFeaturesEnabled = 0;
+        uint32_t viewportPointerVersion = 0;
+        ViewportPointerSupported = IS_SUNSHINE() &&
+            parseSdpAttributeToUInt(response.payload, SS_VIEWPORT_HOST_ATTRIBUTE, &viewportPointerVersion) &&
+            viewportPointerVersion == 1;
 
         // Parse the Opus surround parameters out of the RTSP DESCRIBE response.
-        ret = parseOpusConfigurations(&response);
-        if (ret != 0) {
-            goto Exit;
+        if (!StreamConfig.inputOnly) {
+            ret = parseOpusConfigurations(&response);
+            if (ret != 0) {
+                freeMessage(&response);
+                goto Exit;
+            }
         }
 
         freeMessage(&response);
     }
 
-    {
+    if (!StreamConfig.inputOnly) {
         RTSP_MESSAGE response;
         char* sessionId;
         char* pingPayload;
@@ -1244,7 +1256,7 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
         freeMessage(&response);
     }
 
-    {
+    if (!StreamConfig.inputOnly) {
         RTSP_MESSAGE response;
         int error = -1;
         char* pingPayload;
@@ -1304,6 +1316,20 @@ int performRtspHandshake(PSERVER_INFORMATION serverInfo) {
                 response.message.response.statusCode);
             ret = response.message.response.statusCode;
             goto Exit;
+        }
+
+        if (StreamConfig.inputOnly) {
+            char* sessionId = getOptionContent(response.options, "Session");
+            char* strtokCtx = NULL;
+            char* token = sessionId ? strtok_r(sessionId, ";", &strtokCtx) : NULL;
+            sessionIdString = token && token[0] ? strdup(token) : NULL;
+            if (!sessionIdString || !(EncryptionFeaturesSupported & SS_ENC_CONTROL_V2)) {
+                Limelog("Input-only control setup requires a session ID and encrypted control\n");
+                freeMessage(&response);
+                ret = -1;
+                goto Exit;
+            }
+            hasSessionId = true;
         }
 
         // Parse the Sunshine control connect data extension if present

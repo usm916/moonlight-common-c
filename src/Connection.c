@@ -81,13 +81,17 @@ void LiStopConnection(void) {
     }
     if (stage == STAGE_AUDIO_STREAM_START) {
         Limelog("Stopping audio stream...");
-        stopAudioStream();
+        if (!StreamConfig.inputOnly) {
+            stopAudioStream();
+        }
         stage--;
         Limelog("done\n");
     }
     if (stage == STAGE_VIDEO_STREAM_START) {
         Limelog("Stopping video stream...");
-        stopVideoStream();
+        if (!StreamConfig.inputOnly) {
+            stopVideoStream();
+        }
         stage--;
         Limelog("done\n");
     }
@@ -105,7 +109,9 @@ void LiStopConnection(void) {
     }
     if (stage == STAGE_VIDEO_STREAM_INIT) {
         Limelog("Cleaning up video stream...");
-        destroyVideoStream();
+        if (!StreamConfig.inputOnly) {
+            destroyVideoStream();
+        }
         stage--;
         Limelog("done\n");
     }
@@ -121,7 +127,9 @@ void LiStopConnection(void) {
     }
     if (stage == STAGE_AUDIO_STREAM_INIT) {
         Limelog("Cleaning up audio stream...");
-        destroyAudioStream();
+        if (!StreamConfig.inputOnly) {
+            destroyAudioStream();
+        }
         stage--;
         Limelog("done\n");
     }
@@ -261,6 +269,12 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     memset(&LocalAddr, 0, sizeof(LocalAddr));
     NegotiatedVideoFormat = 0;
     memcpy(&StreamConfig, streamConfig, sizeof(StreamConfig));
+    if (StreamConfig.inputOnly &&
+            (!serverInfo->rtspSessionUrl || strncmp(serverInfo->rtspSessionUrl, "rtspenc://", 10) != 0)) {
+        Limelog("Input-only sessions require encrypted RTSP\n");
+        err = -1;
+        goto Cleanup;
+    }
     RemoteAddrString = strdup(serverInfo->address);
 
     // The values in RTSP SETUP will be used to populate these.
@@ -424,18 +438,22 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
         }
     }
 
-    Limelog("Initializing audio stream...");
-    ListenerCallbacks.stageStarting(STAGE_AUDIO_STREAM_INIT);
-    err = initializeAudioStream();
-    if (err != 0) {
-        Limelog("failed: %d\n", err);
-        ListenerCallbacks.stageFailed(STAGE_AUDIO_STREAM_INIT, err);
-        goto Cleanup;
+    if (!StreamConfig.inputOnly) {
+        Limelog("Initializing audio stream...");
+        ListenerCallbacks.stageStarting(STAGE_AUDIO_STREAM_INIT);
+        err = initializeAudioStream();
+        if (err != 0) {
+            Limelog("failed: %d\n", err);
+            ListenerCallbacks.stageFailed(STAGE_AUDIO_STREAM_INIT, err);
+            goto Cleanup;
+        }
     }
     stage++;
     LC_ASSERT(stage == STAGE_AUDIO_STREAM_INIT);
-    ListenerCallbacks.stageComplete(STAGE_AUDIO_STREAM_INIT);
-    Limelog("done\n");
+    if (!StreamConfig.inputOnly) {
+        ListenerCallbacks.stageComplete(STAGE_AUDIO_STREAM_INIT);
+        Limelog("done\n");
+    }
 
     Limelog("Starting RTSP handshake...");
     ListenerCallbacks.stageStarting(STAGE_RTSP_HANDSHAKE);
@@ -463,13 +481,17 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     ListenerCallbacks.stageComplete(STAGE_CONTROL_STREAM_INIT);
     Limelog("done\n");
 
-    Limelog("Initializing video stream...");
-    ListenerCallbacks.stageStarting(STAGE_VIDEO_STREAM_INIT);
-    initializeVideoStream();
+    if (!StreamConfig.inputOnly) {
+        Limelog("Initializing video stream...");
+        ListenerCallbacks.stageStarting(STAGE_VIDEO_STREAM_INIT);
+        initializeVideoStream();
+    }
     stage++;
     LC_ASSERT(stage == STAGE_VIDEO_STREAM_INIT);
-    ListenerCallbacks.stageComplete(STAGE_VIDEO_STREAM_INIT);
-    Limelog("done\n");
+    if (!StreamConfig.inputOnly) {
+        ListenerCallbacks.stageComplete(STAGE_VIDEO_STREAM_INIT);
+        Limelog("done\n");
+    }
 
     Limelog("Initializing input stream...");
     ListenerCallbacks.stageStarting(STAGE_INPUT_STREAM_INIT);
@@ -492,31 +514,39 @@ int LiStartConnection(PSERVER_INFORMATION serverInfo, PSTREAM_CONFIGURATION stre
     ListenerCallbacks.stageComplete(STAGE_CONTROL_STREAM_START);
     Limelog("done\n");
 
-    Limelog("Starting video stream...");
-    ListenerCallbacks.stageStarting(STAGE_VIDEO_STREAM_START);
-    err = startVideoStream(renderContext, drFlags);
-    if (err != 0) {
-        Limelog("Video stream start failed: %d\n", err);
-        ListenerCallbacks.stageFailed(STAGE_VIDEO_STREAM_START, err);
-        goto Cleanup;
+    if (!StreamConfig.inputOnly) {
+        Limelog("Starting video stream...");
+        ListenerCallbacks.stageStarting(STAGE_VIDEO_STREAM_START);
+        err = startVideoStream(renderContext, drFlags);
+        if (err != 0) {
+            Limelog("Video stream start failed: %d\n", err);
+            ListenerCallbacks.stageFailed(STAGE_VIDEO_STREAM_START, err);
+            goto Cleanup;
+        }
     }
     stage++;
     LC_ASSERT(stage == STAGE_VIDEO_STREAM_START);
-    ListenerCallbacks.stageComplete(STAGE_VIDEO_STREAM_START);
-    Limelog("done\n");
+    if (!StreamConfig.inputOnly) {
+        ListenerCallbacks.stageComplete(STAGE_VIDEO_STREAM_START);
+        Limelog("done\n");
+    }
 
-    Limelog("Starting audio stream...");
-    ListenerCallbacks.stageStarting(STAGE_AUDIO_STREAM_START);
-    err = startAudioStream(audioContext, arFlags);
-    if (err != 0) {
-        Limelog("Audio stream start failed: %d\n", err);
-        ListenerCallbacks.stageFailed(STAGE_AUDIO_STREAM_START, err);
-        goto Cleanup;
+    if (!StreamConfig.inputOnly) {
+        Limelog("Starting audio stream...");
+        ListenerCallbacks.stageStarting(STAGE_AUDIO_STREAM_START);
+        err = startAudioStream(audioContext, arFlags);
+        if (err != 0) {
+            Limelog("Audio stream start failed: %d\n", err);
+            ListenerCallbacks.stageFailed(STAGE_AUDIO_STREAM_START, err);
+            goto Cleanup;
+        }
     }
     stage++;
     LC_ASSERT(stage == STAGE_AUDIO_STREAM_START);
-    ListenerCallbacks.stageComplete(STAGE_AUDIO_STREAM_START);
-    Limelog("done\n");
+    if (!StreamConfig.inputOnly) {
+        ListenerCallbacks.stageComplete(STAGE_AUDIO_STREAM_START);
+        Limelog("done\n");
+    }
 
     Limelog("Starting input stream...");
     ListenerCallbacks.stageStarting(STAGE_INPUT_STREAM_START);

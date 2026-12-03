@@ -60,6 +60,7 @@ typedef struct _PACKET_HOLDER {
         NV_KEYBOARD_PACKET keyboard;
         NV_REL_MOUSE_MOVE_PACKET mouseMoveRel;
         NV_ABS_MOUSE_MOVE_PACKET mouseMoveAbs;
+        SS_VIEWPORT_POINTER_PACKET viewportPointer;
         NV_MOUSE_BUTTON_PACKET mouseButton;
         NV_CONTROLLER_PACKET controller;
         NV_MULTI_CONTROLLER_PACKET multiController;
@@ -848,6 +849,32 @@ int LiSendMouseMoveAsMousePositionEvent(short deltaX, short deltaY, short refere
     return LiSendMousePositionEvent(CLAMP(oldPositionX + deltaX, 0, referenceWidth),
                                     CLAMP(oldPositionY + deltaY, 0, referenceHeight),
                                     referenceWidth, referenceHeight);
+}
+
+int LiSendViewportPointerEvent(uint32_t displayId, uint16_t x, uint16_t y) {
+    if (!initialized || !ViewportPointerEnabled || displayId == 0) {
+        return -2;
+    }
+
+    PPACKET_HOLDER holder = allocatePacketHolder(0);
+    if (holder == NULL) {
+        return -1;
+    }
+
+    // Keep this on the reliable mouse channel so clicks follow their pointer positions.
+    holder->channelId = CTRL_CHANNEL_MOUSE;
+    holder->enetPacketFlags = ENET_PACKET_FLAG_RELIABLE;
+    holder->packet.viewportPointer.header.size = BE32(sizeof(SS_VIEWPORT_POINTER_PACKET) - sizeof(uint32_t));
+    holder->packet.viewportPointer.header.magic = LE32(SS_VIEWPORT_POINTER_MAGIC);
+    holder->packet.viewportPointer.displayId = BE32(displayId);
+    holder->packet.viewportPointer.x = BE16(x);
+    holder->packet.viewportPointer.y = BE16(y);
+
+    int err = LbqOfferQueueItem(&packetQueue, holder, &holder->entry);
+    if (err != LBQ_SUCCESS) {
+        freePacketHolder(holder);
+    }
+    return err;
 }
 
 // Send a mouse button event to the streaming machine

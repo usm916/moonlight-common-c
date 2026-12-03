@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "ViewportPointer.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -100,6 +102,13 @@ typedef struct _STREAM_CONFIGURATION {
     // in /launch and /resume requests.
     char remoteInputAesKey[16];
     char remoteInputAesIv[16];
+
+    // Use only the encrypted Sunshine control and input channels. The caller
+    // must first negotiate the CustomInputOnlyVersion capability over HTTPS.
+    bool inputOnly;
+
+    // Opt into frame-synchronized crop geometry on supporting Sunshine Custom hosts.
+    bool enableViewportPointer;
 } STREAM_CONFIGURATION, *PSTREAM_CONFIGURATION;
 
 // Use this function to zero the stream configuration when allocated on the stack or heap
@@ -153,6 +162,9 @@ typedef struct _DECODE_UNIT {
     // or frame processing latency is not applicable to the current frame
     // (happens when the frame is repeated).
     uint16_t frameHostProcessingLatency;
+
+    // A nonzero displayId identifies an active native-pixel crop for this frame.
+    SS_VIEWPORT_FRAME viewport;
 
     // Receive time of first buffer in microseconds.
     uint64_t receiveTimeUs;
@@ -595,6 +607,10 @@ int LiSendMouseMoveEvent(short deltaX, short deltaY);
 // For example, if you wanted to directly pass window coordinates as x and y, you would set
 // referenceWidth and referenceHeight to your window width and height.
 int LiSendMousePositionEvent(short x, short y, short referenceWidth, short referenceHeight);
+
+// Send an absolute position in physical pixels of the full captured monitor.
+// Use the display ID from the current DECODE_UNIT viewport.
+int LiSendViewportPointerEvent(uint32_t displayId, uint16_t x, uint16_t y);
 
 // This function queues a mouse position update event to be sent to the remote server, so
 // all of the limitations of LiSendMousePositionEvent() mentioned above apply here too!

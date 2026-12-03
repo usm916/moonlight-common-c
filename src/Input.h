@@ -208,4 +208,11 @@ typedef struct _SS_CLIPBOARD_PACKET {
     char text[1];
 } SS_CLIPBOARD_PACKET, *PSS_CLIPBOARD_PACKET;
 
+typedef struct _SS_VIEWPORT_POINTER_PACKET {
+    NV_INPUT_HEADER header;
+    uint32_t displayId; // Big endian
+    uint16_t x; // Big endian, physical pixels
+    uint16_t y; // Big endian, physical pixels
+} SS_VIEWPORT_POINTER_PACKET;
+
 #pragma pack(pop)

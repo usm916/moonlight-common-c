@@ -19,6 +19,7 @@ static uint16_t lastPacketPayloadLength;
 static bool strictIdrFrameWait;
 static uint64_t syntheticPtsBaseUs;
 static uint16_t frameHostProcessingLatency;
+static SS_VIEWPORT_FRAME frameViewport;
 static uint64_t firstPacketReceiveTimeUs;
 static uint64_t firstPacketPresentationTime;
 static uint32_t firstPacketRtpTimestamp;
@@ -486,6 +487,7 @@ static void reassembleFrame(int frameNumber, bool frameIsLTR) {
             qdu->decodeUnit.frameType = frameType;
             qdu->decodeUnit.frameNumber = frameNumber;
             qdu->decodeUnit.frameHostProcessingLatency = frameHostProcessingLatency;
+            qdu->decodeUnit.viewport = frameViewport;
             qdu->decodeUnit.receiveTimeUs = firstPacketReceiveTimeUs;
             qdu->decodeUnit.presentationTimeUs = firstPacketPresentationTime;
             qdu->decodeUnit.rtpTimestamp = firstPacketRtpTimestamp;
@@ -830,6 +832,7 @@ static void processRtpPayload(PNV_VIDEO_PACKET videoPacket, int length,
         decodingFrame = true;
         frameType = FRAME_TYPE_PFRAME;
         firstPacketReceiveTimeUs = receiveTimeUs;
+        memset(&frameViewport, 0, sizeof(frameViewport));
 
         // Some versions of Sunshine don't send a valid PTS, so we will
         // synthesize one using the receive time as the time base.
@@ -912,7 +915,28 @@ static void processRtpPayload(PNV_VIDEO_PACKET videoPacket, int length,
             BbGet16(&bb, &lastPacketPayloadLength);
         }
 
-        if (APP_VERSION_AT_LEAST(7, 1, 450)) {
+        if (ViewportPointerEnabled && (uint8_t)currentPos.data[currentPos.offset] == SS_VIEWPORT_HEADER_TYPE) {
+            frameHeaderSize = 8 + SS_VIEWPORT_WIRE_SIZE;
+            if (currentPos.length <= frameHeaderSize) {
+                // Recover the same way as with a truncated payload.
+                decodingFrame = false;
+                nextFrameNumber = frameIndex + 1;
+                dropFrameState();
+                if (waitingForIdrFrame) {
+                    LiRequestIdrFrame();
+                }
+                else {
+                    connectionDetectedFrameLoss(startFrameNumber, frameIndex);
+                }
+                return;
+            }
+
+            SS_VIEWPORT_FRAME viewport = SsViewportDecode((const uint8_t *)currentPos.data + currentPos.offset + 8);
+            if (SsViewportFrameValid(&viewport, StreamConfig.width, StreamConfig.height)) {
+                frameViewport = viewport;
+            }
+        }
+        else if (APP_VERSION_AT_LEAST(7, 1, 450)) {
             // >= 7.1.450 uses 2 different header lengths based on the first byte:
             // 0x01 indicates an 8 byte header
             // 0x81 indicates a 44 byte header

@@ -278,6 +278,13 @@ static PSDP_OPTION getAttributesList(char*urlSafeAddr) {
             EncryptionFeaturesEnabled |= SS_ENC_CONTROL_V2;
         }
 
+        ViewportPointerEnabled = ViewportPointerSupported && StreamConfig.enableViewportPointer &&
+            !StreamConfig.inputOnly && APP_VERSION_AT_LEAST(7, 1, 431) &&
+            (EncryptionFeaturesEnabled & SS_ENC_CONTROL_V2);
+        if (ViewportPointerEnabled) {
+            err |= addAttributeString(&optionHead, SS_VIEWPORT_CLIENT_ATTRIBUTE, "1");
+        }
+
         // If video encryption is supported by the host and desired by the client, use it
         if ((EncryptionFeaturesSupported & SS_ENC_VIDEO) && (StreamConfig.encryptionFlags & ENCFLG_VIDEO)) {
             EncryptionFeaturesEnabled |= SS_ENC_VIDEO;
